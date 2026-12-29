@@ -8,6 +8,7 @@ fi
 
 REPO_URL="$1"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEPLOYMENTS_DIR="$("$ROOT/scripts/deployments-dir.sh")"
 
 # macOS and GNU sed
 if sed --version >/dev/null 2>&1; then
@@ -16,8 +17,8 @@ else
   SED=(sed -i '')
 fi
 
-for file in "$ROOT"/argocd/app-of-apps.yaml "$ROOT"/argocd/apps/*.yaml; do
+for file in "$DEPLOYMENTS_DIR"/bootstrap/*.yaml "$DEPLOYMENTS_DIR"/apps/*.yaml; do
   "${SED[@]}" "s|repoURL: .*|repoURL: ${REPO_URL}|" "$file"
 done
 
-echo "Updated Argo CD manifests to use ${REPO_URL}"
+echo "Updated Argo CD manifests in ${DEPLOYMENTS_DIR} to use ${REPO_URL}"

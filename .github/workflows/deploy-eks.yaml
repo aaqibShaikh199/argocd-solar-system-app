@@ -1,4 +1,4 @@
-name: Deploy Solar System to EKS
+name: Build images and update GitOps manifests
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
       - "moon/**"
       - "mars/**"
       - "jupiter/**"
-      - "scripts/deploy-eks.sh"
+      - "scripts/update-deployment-image.py"
       - ".github/workflows/deploy-eks.yaml"
   workflow_dispatch:
 
@@ -19,16 +19,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: eks-aaqib-argocd-cluster
+  group: solar-system-gitops
   cancel-in-progress: false
 
 env:
   AWS_REGION: ap-south-1
   AWS_ROLE_ARN: arn:aws:iam::315595832497:role/github-actions-argocd-learning-deploy
-  EKS_CLUSTER_NAME: aaqib-argocd-cluster
   ECR_REGISTRY: 315595832497.dkr.ecr.ap-south-1.amazonaws.com
   IMAGE_TAG: ${{ github.sha }}
-  REPLICAS: "1"
+  DEPLOYMENTS_REPO: aaqibShaikh199/argocd-solar-system-deployments
 
 jobs:
   detect:
@@ -59,7 +58,7 @@ jobs:
           echo "Changed files:"
           echo "$CHANGED"
 
-          if echo "$CHANGED" | grep -Eq '^(scripts/deploy-eks.sh|\.github/workflows/deploy-eks.yaml)$'; then
+          if echo "$CHANGED" | grep -Eq '^(scripts/update-deployment-image.py|\.github/workflows/deploy-eks.yaml)$'; then
             echo 'services=["sun","earth","moon","mars","jupiter","frontend"]' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -111,29 +110,43 @@ jobs:
             ${{ env.ECR_REGISTRY }}/solar-system-${{ matrix.service }}:${{ env.IMAGE_TAG }}
             ${{ env.ECR_REGISTRY }}/solar-system-${{ matrix.service }}:latest
 
-  deploy:
+  update-manifests:
     needs: [detect, build]
     if: needs.detect.outputs.services != '[]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
+      - name: Check out deployments repository
+        uses: actions/checkout@v7
         with:
-          role-to-assume: ${{ env.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
+          repository: ${{ env.DEPLOYMENTS_REPO }}
+          ssh-key: ${{ secrets.DEPLOYMENTS_DEPLOY_KEY }}
+          path: deployments
+          ref: main
 
-      - name: Install kubectl
-        uses: azure/setup-kubectl@v5
-        with:
-          version: v1.37.0
-
-      - name: Deploy to EKS
+      - name: Update image tags
         env:
           SERVICES_JSON: ${{ needs.detect.outputs.services }}
         run: |
-          chmod +x scripts/deploy-eks.sh
-          export SERVICES_TO_UPDATE
-          SERVICES_TO_UPDATE="$(echo "$SERVICES_JSON" | jq -r '.[]' | tr '\n' ' ')"
-          ./scripts/deploy-eks.sh
+          set -euo pipefail
+          echo "$SERVICES_JSON" | jq -r '.[]' | while read -r service; do
+            python3 scripts/update-deployment-image.py \
+              --deployments-dir deployments \
+              --service "$service" \
+              --tag "$IMAGE_TAG"
+          done
+
+      - name: Commit and push GitOps change
+        working-directory: deployments
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifests/*/overlays/eks/kustomization.yaml
+          if git diff --cached --quiet; then
+            echo "No manifest changes to commit"
+            exit 0
+          fi
+          git commit -m "ci: update image tags to ${IMAGE_TAG}"
+          git push origin HEAD:main

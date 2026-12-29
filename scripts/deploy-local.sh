@@ -4,12 +4,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+DEPLOYMENTS_DIR="$("$ROOT/scripts/deployments-dir.sh")"
+
 ./scripts/build-local.sh
 
 for service in sun earth moon mars jupiter frontend; do
-  kubectl apply -f "${service}/kubernetes/namespace.yaml"
-  kubectl apply -f "${service}/kubernetes/deployment.yaml"
-  kubectl apply -f "${service}/kubernetes/service.yaml"
+  kubectl apply -k "${DEPLOYMENTS_DIR}/manifests/${service}/overlays/minikube"
 done
 
 echo

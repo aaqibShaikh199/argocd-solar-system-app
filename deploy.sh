@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy all Solar System microservices to Minikube.
+# Deploy all Solar System microservices to Minikube using the GitOps manifests.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -18,6 +18,8 @@ need docker
 need kubectl
 need minikube
 
+DEPLOYMENTS_DIR="$("$ROOT/scripts/deployments-dir.sh")"
+
 if ! minikube status >/dev/null 2>&1; then
   echo "Starting Minikube..."
   minikube start
@@ -30,9 +32,9 @@ for service in "${SERVICES[@]}"; do
   docker build -t "solar-system-${service}:latest" "./${service}"
 done
 
-echo "Applying Kubernetes manifests..."
+echo "Applying Minikube overlays from ${DEPLOYMENTS_DIR}..."
 for service in "${SERVICES[@]}"; do
-  kubectl apply -f "${service}/kubernetes/"
+  kubectl apply -k "${DEPLOYMENTS_DIR}/manifests/${service}/overlays/minikube"
 done
 
 echo "Waiting for rollouts..."
