@@ -75,8 +75,11 @@ PY
   kubectl apply -f "${TMPDIR}/${service}-deployment.yaml"
 done
 
-# NodePort 30080 is for Minikube. This EKS cluster exposes the app through a public LoadBalancer.
-kubectl patch svc frontend -n frontend --type merge -p '{"spec":{"type":"LoadBalancer"}}'
+# Expose the app on NodePort 30033. Do not create a LoadBalancer.
+kubectl patch svc frontend -n frontend --type='json' -p='[
+  {"op":"replace","path":"/spec/type","value":"NodePort"},
+  {"op":"replace","path":"/spec/ports/0/nodePort","value":30033}
+]'
 
 echo
 echo "Waiting for rollouts..."
@@ -94,8 +97,7 @@ echo
 echo "Frontend Service:"
 kubectl get svc frontend -n frontend
 
-HOST="$(kubectl get svc frontend -n frontend -o jsonpath='{.status.loadBalancer.ingress[0].hostname}{.status.loadBalancer.ingress[0].ip}')"
-if [[ -n "$HOST" ]]; then
-  echo
-  echo "Open the app at: http://${HOST}/"
-fi
+NODE_PORT="$(kubectl get svc frontend -n frontend -o jsonpath='{.spec.ports[0].nodePort}')"
+echo
+echo "Open the app with a node public IP:"
+kubectl get nodes -o jsonpath='{range .items[*]}  http://{.status.addresses[?(@.type=="ExternalIP")].address}:'"${NODE_PORT}"'/{"\n"}{end}'
